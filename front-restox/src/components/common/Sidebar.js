@@ -30,25 +30,25 @@ const Sidebar = ({ activeModule, setActiveModule, isDarkMode, toggleDarkMode, ne
     window.location.href = '/login'; // Redirige al login
   };
 
+
+  // Sidebar.js
   return (
-    <div 
-      className={`h-screen transition-all duration-300 flex flex-col border-r relative ${
-        isDarkMode ? 'bg-[#1C1F15] border-zinc-800' : 'bg-[#F9F8F3] border-zinc-200'
-      } ${isExpanded ? 'w-64' : 'w-20'}`}
+    <aside
+      className={`h-screen sticky top-0 transition-all duration-300 flex flex-col border-r z-50 ${isDarkMode ? 'bg-[#1C1F15] border-zinc-800' : 'bg-[#F9F8F3] border-zinc-200'
+        } ${isExpanded ? 'w-64' : 'w-20'}`}
     >
       {/* Botón de Colapso */}
-      <button 
+      <button
         onClick={() => setIsExpanded(!isExpanded)}
-        className={`absolute -right-3 top-10 w-6 h-6 rounded-full border flex items-center justify-center transition-all ${
-          isDarkMode ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-600'
-        } z-50`}
+        className={`absolute -right-3 top-10 w-6 h-6 rounded-full border flex items-center justify-center transition-all ${isDarkMode ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-white border-zinc-300 text-zinc-600'
+          } z-50`}
       >
         <Icon path={isExpanded ? "M15 18l-6-6 6-6" : "M9 18l6-6-6-6"} size={14} />
       </button>
 
       {/* Perfil del Negocio */}
       <div className="p-6 flex items-center gap-3 overflow-hidden">
-        <div 
+        <div
           className="min-w-[32px] h-8 rounded flex items-center justify-center text-white font-black shrink-0"
           style={{ backgroundColor: colorSecundario }}
         >
@@ -70,11 +70,10 @@ const Sidebar = ({ activeModule, setActiveModule, isDarkMode, toggleDarkMode, ne
           <button
             key={item.id}
             onClick={() => setActiveModule(item.id)}
-            className={`w-full flex items-center gap-4 p-3 rounded-xl transition-all ${
-              activeModule === item.id 
-                ? (isDarkMode ? 'bg-[#25281D] text-white' : 'bg-[#E8E2D2] text-zinc-900') 
-                : (isDarkMode ? 'text-zinc-500 hover:text-zinc-300' : 'text-zinc-400 hover:text-zinc-800')
-            }`}
+            className={`w-full flex items-center gap-4 p-3 rounded-xl transition-all ${activeModule === item.id
+              ? (isDarkMode ? 'bg-[#25281D] text-white' : 'bg-[#E8E2D2] text-zinc-900')
+              : (isDarkMode ? 'text-zinc-500 hover:text-zinc-300' : 'text-zinc-400 hover:text-zinc-800')
+              }`}
           >
             <div className="shrink-0" style={{ color: activeModule === item.id ? colorPrimario : 'inherit' }}>
               <Icon path={item.path} />
@@ -90,15 +89,15 @@ const Sidebar = ({ activeModule, setActiveModule, isDarkMode, toggleDarkMode, ne
 
       {/* Pie del Sidebar: Tema y Salida */}
       <div className={`p-3 border-t ${isDarkMode ? 'border-zinc-800' : 'border-zinc-200'}`}>
-        
+
         {/* Toggle Modo Oscuro/Claro */}
-        <button 
+        <button
           onClick={toggleDarkMode}
           className="w-full flex items-center gap-4 p-3 mb-1 text-zinc-500 hover:text-yellow-500 transition-colors rounded-xl"
         >
           <div className="shrink-0">
-            <Icon path={isDarkMode 
-              ? "M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m0-11.314l.707.707m11.314 11.314l.707.707M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" 
+            <Icon path={isDarkMode
+              ? "M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m0-11.314l.707.707m11.314 11.314l.707.707M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"
               : "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"
             } />
           </div>
@@ -106,7 +105,7 @@ const Sidebar = ({ activeModule, setActiveModule, isDarkMode, toggleDarkMode, ne
         </button>
 
         {/* Botón de Cerrar Sesión */}
-        <button 
+        <button
           onClick={handleLogout}
           className="w-full flex items-center gap-4 p-3 text-zinc-500 hover:text-red-500 transition-colors rounded-xl"
         >
@@ -115,9 +114,11 @@ const Sidebar = ({ activeModule, setActiveModule, isDarkMode, toggleDarkMode, ne
           </div>
           {isExpanded && <span className="text-[10px] font-black uppercase tracking-widest">Cerrar Sesión</span>}
         </button>
-        
+
       </div>
-    </div>
+    </aside>
+
+
   );
 };
 

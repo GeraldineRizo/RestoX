@@ -2,10 +2,23 @@ import React, { useState, useEffect, useMemo } from 'react';
 import api from '../../api/axios';
 import Toast from '../common/Toast';
 
-const CONVERSIONES = { 'gr': 0.001, 'Kg': 1, 'ml': 0.001, 'Lt': 1, 'Und': 1 };
-const GRUPOS_UNIDADES = { peso: ['Kg', 'gr'], volumen: ['Lt', 'ml'], conteo: ['Und'] };
+// Mapa de magnitudes y factores de conversión a la unidad base (Kg, Lt, Und)
+const MAGNITUDES = {
+  // Masa (Base: Kg)
+  'Kg': { tipo: 'masa', factor: 1 },
+  'gr': { tipo: 'masa', factor: 0.001 },
+  'mg': { tipo: 'masa', factor: 0.000001 },
+  
+  // Volumen (Base: Lt)
+  'Lt': { tipo: 'volumen', factor: 1 },
+  'ml': { tipo: 'volumen', factor: 0.001 },
+  
+  // Unidades (Base: Und)
+  'Und': { tipo: 'unidades', factor: 1 }
+};
 
-function FormularioInsumos({ negocioId, onInsumoAgregado, insumosExistentes = [], darkMode, colorMarca }) {
+function FormularioInsumos({ negocioId, onInsumoAgregado, insumosExistentes, colorMarca }) {
+  // Estados del formulario
   const [nombre, setNombre] = useState('');
   const [cantidad, setCantidad] = useState('');
   const [minimo, setMinimo] = useState('');
@@ -13,184 +26,209 @@ function FormularioInsumos({ negocioId, onInsumoAgregado, insumosExistentes = []
   const [unidad, setUnidad] = useState('Kg');
   const [categoriaId, setCategoriaId] = useState('');
   const [categorias, setCategorias] = useState([]);
-  const [notificacion, setNotificacion] = useState(null);
   const [cargando, setCargando] = useState(false);
+  const [notificacion, setNotificacion] = useState(null);
 
+  // Cargar categorías disponibles al montar el componente
   useEffect(() => {
     const cargarCategorias = async () => {
       try {
         const res = await api.get('categorias/');
         setCategorias(res.data);
-      } catch (err) { console.error("Error cargando categorías:", err); }
+      } catch (err) {
+        console.error("Error al cargar categorías:", err);
+      }
     };
     cargarCategorias();
   }, []);
 
-  // --- VALIDACIÓN DE DUPLICADOS MEJORADA ---
+  // Determinar si el insumo ya existe para activar el modo "Reposición"
   const existente = useMemo(() => {
-    const busqueda = nombre.trim().toLowerCase();
-    if (!busqueda || !insumosExistentes.length) return null;
+    if (!nombre.trim() || !insumosExistentes) return null;
     return insumosExistentes.find(
-      i => i.nombre.toLowerCase().trim() === busqueda
+      i => i.nombre.toLowerCase().trim() === nombre.toLowerCase().trim()
     );
   }, [nombre, insumosExistentes]);
 
-  // Sincronización automática de unidad si el insumo existe
-  useEffect(() => {
-    if (existente) {
-      setUnidad(existente.unidad_medida);
-    }
+  // Filtrar unidades permitidas según la magnitud del insumo detectado
+  const opcionesUnidad = useMemo(() => {
+    const todas = Object.keys(MAGNITUDES);
+    if (!existente) return todas; // Si es nuevo, permite todas
+    
+    const magnitudOriginal = MAGNITUDES[existente.unidad_medida]?.tipo;
+    return todas.filter(u => MAGNITUDES[u].tipo === magnitudOriginal);
   }, [existente]);
 
-  const totalInvertido = useMemo(() => {
-    return insumosExistentes?.reduce((acc, insumo) => {
-      const stock = parseFloat(insumo.stock_actual) || 0;
-      const costo = parseFloat(insumo.precio_costo_actual) || 0;
-      return acc + (stock * costo);
-    }, 0) || 0;
-  }, [insumosExistentes]);
-
-  const getUnidadesPermitidas = () => {
-    if (!existente) return ['Kg', 'gr', 'Lt', 'ml', 'Und'];
-    const udBase = existente.unidad_medida;
-    if (GRUPOS_UNIDADES.peso.includes(udBase)) return GRUPOS_UNIDADES.peso;
-    if (GRUPOS_UNIDADES.volumen.includes(udBase)) return GRUPOS_UNIDADES.volumen;
-    return GRUPOS_UNIDADES.conteo;
-  };
-
-  const handleNombreChange = (e) => {
-    setNombre(e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ\s]/g, ''));
-  };
-
-  const validateNumber = (val) => val.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+  // Sincronizar unidad: si detecta un insumo existente, ajusta la unidad a la compatible
+  useEffect(() => {
+    if (existente && !opcionesUnidad.includes(unidad)) {
+      setUnidad(existente.unidad_medida);
+    }
+  }, [existente, opcionesUnidad, unidad]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!negocioId) return setNotificacion({ mensaje: "Error de Negocio ID", tipo: 'error' });
-
+    if (!negocioId) return;
     setCargando(true);
-    const factor = CONVERSIONES[unidad] || 1;
-    const valorCantidad = parseFloat(cantidad) || 0;
-    const montoPagado = parseFloat(precio) || 0;
-    const cantidadEnBase = valorCantidad * factor;
-    const costoUnitarioCalculado = valorCantidad > 0 ? montoPagado / valorCantidad : 0;
+
+    const infoUnidad = MAGNITUDES[unidad];
+    const factor = infoUnidad.factor;
+    const cantNum = parseFloat(cantidad) || 0;
+    const precioNum = parseFloat(precio) || 0;
+
+    // Cálculo del costo unitario basado en la unidad base (Kg, Lt o Und)
+    const costoUnitarioBase = precioNum / (cantNum * factor);
 
     try {
       if (existente) {
-        const nuevoStockCalculado = (parseFloat(existente.stock_actual) || 0) + cantidadEnBase;
+        // PATCH: Reposición de stock sumando a la cantidad existente
         await api.patch(`insumos/${existente.id}/`, {
-          precio_costo_actual: costoUnitarioCalculado,
-          stock_actual: Math.round(nuevoStockCalculado * 100) / 100
+          precio_costo_actual: costoUnitarioBase,
+          stock_actual: parseFloat(existente.stock_actual) + (cantNum * factor)
         });
-        setNotificacion({ mensaje: `Stock de ${existente.nombre} actualizado`, tipo: 'success' });
+        setNotificacion({ mensaje: `${existente.nombre} actualizado`, tipo: 'success' });
       } else {
+        // POST: Creación de nuevo insumo
         await api.post('insumos/', {
           nombre: nombre.trim(),
-          precio_costo_actual: costoUnitarioCalculado,
-          unidad_medida: (unidad === 'gr' ? 'Kg' : (unidad === 'ml' ? 'Lt' : unidad)),
-          stock_actual: Math.round(cantidadEnBase * 100) / 100,
-          stock_minimo: Math.round(parseFloat(minimo || 0) * 100) / 100,
+          precio_costo_actual: costoUnitarioBase,
+          unidad_medida: infoUnidad.tipo === 'masa' ? 'Kg' : (infoUnidad.tipo === 'volumen' ? 'Lt' : 'Und'),
+          stock_actual: cantNum * factor,
+          stock_minimo: parseFloat(minimo || 0),
           categoria: parseInt(categoriaId),
           negocio: negocioId
         });
-        setNotificacion({ mensaje: `${nombre} registrado con éxito`, tipo: 'success' });
+        setNotificacion({ mensaje: "Insumo registrado exitosamente", tipo: 'success' });
       }
+
+      // Limpiar campos y refrescar lista
       setNombre(''); setCantidad(''); setMinimo(''); setPrecio(''); setCategoriaId('');
       onInsumoAgregado();
     } catch (err) {
-      setNotificacion({ mensaje: "Error al guardar", tipo: 'error' });
+      setNotificacion({ mensaje: "Error al procesar la solicitud", tipo: 'error' });
     } finally {
       setCargando(false);
     }
   };
 
-  const bgCard = darkMode ? "bg-[#1C1F15]" : "bg-[#EBEBE8]";
-  const textColor = darkMode ? "text-white" : "text-[#3C4623]";
-  const inputClass = `bg-transparent border-b border-[#BCBCB4] p-3 text-xs outline-none focus:border-[#3C4623] transition-all appearance-none ${textColor}`;
+  // Estilos visuales basados en la referencia de diseño oscuro
+  const inputStyles = "bg-transparent border-b border-zinc-700 p-2 text-xs outline-none focus:border-white transition-all text-white placeholder-zinc-800";
+  const labelStyles = "text-[8px] font-black text-zinc-500 uppercase tracking-widest mb-1";
 
   return (
-    <div className={`${bgCard} p-8 rounded-[2.5rem] border ${darkMode ? 'border-gray-800' : 'border-[#D1D1CC]'} shadow-lg mb-10 relative`}>
+    <div className="w-full bg-[#1A1C14] p-6 rounded-3xl border border-zinc-800 shadow-2xl mb-10 relative">
       {notificacion && (
-        <Toast mensaje={notificacion.mensaje} tipo={notificacion.tipo} darkMode={darkMode} colorMarca={colorMarca} onClose={() => setNotificacion(null)} />
+        <Toast 
+            mensaje={notificacion.mensaje} 
+            tipo={notificacion.tipo} 
+            colorMarca={colorMarca} 
+            onClose={() => setNotificacion(null)} 
+        />
       )}
 
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
-        <div>
-          <h2 className={`text-xl font-black uppercase tracking-tighter ${textColor}`}>
-            {existente ? 'Reponer Stock' : 'Nuevo Insumo'}
-          </h2>
-          <p className="text-[9px] font-bold text-gray-500 uppercase tracking-widest">
-            {existente ? `Sumando a existencias de ${existente.nombre}` : 'Entrada de mercancía'}
-          </p>
-        </div>
-
-        <div className={`text-right p-4 rounded-2xl border ${darkMode ? 'bg-[#25281D] border-zinc-800' : 'bg-white border-zinc-200 shadow-sm'}`}>
-          <p className="text-[8px] font-black text-gray-400 uppercase tracking-[0.2em] mb-1">Valor Total en Stock</p>
-          <p className="text-2xl font-black tracking-tighter" style={{ color: colorMarca }}>
-            ${totalInvertido.toLocaleString('de-DE', { minimumFractionDigits: 2 })}
-          </p>
-        </div>
+      <div className="mb-4">
+        <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-zinc-400">
+            {existente ? `REABASTECER: ${existente.nombre}` : 'NUEVO INSUMO / ENTRADA DE MERCANCÍA'}
+        </h2>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-wrap gap-x-8 gap-y-10 items-end">
-        <div className="flex flex-col relative flex-[1.5] min-w-[180px]">
-          <label className="text-[9px] font-black text-gray-500 mb-2 uppercase tracking-widest">Nombre Insumo</label>
-          <input type="text" value={nombre} onChange={handleNombreChange} className={inputClass} required autoComplete="off" />
-          {existente && (
-            <span className="absolute -bottom-6 text-[8px] font-black text-orange-500 uppercase tracking-tighter bg-orange-500/10 px-2 py-0.5 rounded">
-              Detectado ({existente.stock_actual} {existente.unidad_medida})
-            </span>
-          )}
+      <form onSubmit={handleSubmit} className="flex flex-row items-end gap-6">
+        
+        {/* Campo: Nombre del Insumo */}
+        <div className="flex flex-col flex-1">
+          <label className={labelStyles}>Nombre Insumo</label>
+          <input 
+            type="text" 
+            value={nombre} 
+            onChange={(e) => setNombre(e.target.value)} 
+            className={inputStyles} 
+            placeholder="Ej. Café, Leche..." 
+            required 
+          />
         </div>
 
+        {/* Campo: Categoría (Solo visible si el insumo es nuevo) */}
         {!existente && (
-          <div className="flex flex-col flex-[1.2] min-w-[180px]">
-            <label className="text-[9px] font-black text-gray-500 mb-2 uppercase tracking-widest">Categoría</label>
-            <select value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)} className={inputClass} required>
+          <div className="flex flex-col w-44">
+            <label className={labelStyles}>Categoría</label>
+            <select 
+                value={categoriaId} 
+                onChange={(e) => setCategoriaId(e.target.value)} 
+                className={inputStyles} 
+                required
+            >
               <option value="">Seleccionar...</option>
               {categorias.map(cat => (
-                <option key={cat.id} value={cat.id} className={darkMode ? "bg-[#1C1F15]" : "bg-white"}>{cat.nombre}</option>
+                <option key={cat.id} value={cat.id} className="bg-zinc-900">{cat.nombre}</option>
               ))}
             </select>
           </div>
         )}
 
-        <div className="flex flex-col w-[110px] shrink-0">
-          <label className="text-[9px] font-black text-gray-500 mb-2 uppercase tracking-widest">Inversión ($)</label>
-          <input type="text" value={precio} onChange={(e) => setPrecio(validateNumber(e.target.value))} className={inputClass} required placeholder="0.00" />
+        {/* Campo: Inversión Total */}
+        <div className="flex flex-col w-32">
+          <label className={labelStyles}>Inversión ($)</label>
+          <input 
+            type="number" 
+            step="any"
+            value={precio} 
+            onChange={(e) => setPrecio(e.target.value)} 
+            className={inputStyles} 
+            placeholder="0.00" 
+            required 
+          />
         </div>
 
-        <div className="flex flex-col w-[160px] shrink-0">
-          <label className="text-[9px] font-black text-gray-500 mb-2 uppercase tracking-widest">Cantidad</label>
-          <div className="flex items-center border-b border-[#BCBCB4]">
-            <input type="text" value={cantidad} onChange={(e) => setCantidad(validateNumber(e.target.value))} className="bg-transparent p-3 text-xs outline-none w-20 appearance-none" required placeholder="0" />
-            <select
-              value={unidad}
-              onChange={(e) => setUnidad(e.target.value)}
-              disabled={!!existente}
-              className={`bg-transparent p-3 text-xs outline-none font-black w-16 ${existente ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
-            >
-              {getUnidadesPermitidas().map(u => (
-                <option key={u} value={u}>{u}</option>
-              ))}
-            </select>
-          </div>
+        {/* Campo: Cantidad a ingresar */}
+        <div className="flex flex-col w-24">
+          <label className={labelStyles}>Cantidad</label>
+          <input 
+            type="number" 
+            step="any"
+            value={cantidad} 
+            onChange={(e) => setCantidad(e.target.value)} 
+            className={inputStyles} 
+            placeholder="0" 
+            required 
+          />
         </div>
 
+        {/* Campo: Unidad de Medida (Filtrada por magnitud si ya existe) */}
+        <div className="flex flex-col w-32">
+          <label className={labelStyles}>Unidad</label>
+          <select 
+            value={unidad} 
+            onChange={(e) => setUnidad(e.target.value)} 
+            className={inputStyles}
+          >
+            {opcionesUnidad.map(u => (
+                <option key={u} value={u} className="bg-zinc-900">{u}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* Campo: Stock Mínimo (Solo visible si es nuevo) */}
         {!existente && (
-          <div className="flex flex-col w-[90px] shrink-0">
-            <label className="text-[9px] font-black text-gray-500 mb-2 uppercase tracking-widest">Stock Mín.</label>
-            <input type="text" value={minimo} onChange={(e) => setMinimo(validateNumber(e.target.value))} className={inputClass} required placeholder="0" />
+          <div className="flex flex-col w-24">
+            <label className={labelStyles}>Stock Mín.</label>
+            <input 
+                type="number" 
+                value={minimo} 
+                onChange={(e) => setMinimo(e.target.value)} 
+                className={inputStyles} 
+                placeholder="0" 
+            />
           </div>
         )}
 
-        <button
-          type="submit"
+        {/* Botón de acción principal */}
+        <button 
+          type="submit" 
           disabled={cargando}
-          className="h-[42px] rounded-xl font-black uppercase text-[9px] text-white tracking-[0.2em] px-6 min-w-[120px]"
-          style={{ backgroundColor: colorMarca, boxShadow: `0 10px 20px -10px ${colorMarca}66` }}
+          className="h-11 px-10 rounded-xl font-black uppercase text-[10px] tracking-widest transition-all active:scale-95 bg-[#4A542F] text-[#A3E635] hover:brightness-110 disabled:opacity-50"
+          style={{ boxShadow: `0 10px 20px -10px #000000` }}
         >
-          {cargando ? '...' : (existente ? 'Actualizar' : 'Registrar')}
+          {cargando ? '...' : (existente ? 'Reabastecer' : 'Registrar')}
         </button>
       </form>
     </div>
