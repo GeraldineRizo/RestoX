@@ -8,7 +8,7 @@ from .models import (
     Receta, SesionCaja, MovimientoCaja
 )
 from .serializers import (
-    CustomTokenObtainPairSerializer, # Importado para el login
+    CustomTokenObtainPairSerializer, 
     NegocioSerializer, UsuarioSerializer, CategoriaInsumoSerializer, 
     InsumoSerializer, HistorialPrecioSerializer, MovimientoInventarioSerializer, 
     ProductoMenuSerializer, RecetaSerializer, SesionCajaSerializer, 
@@ -26,52 +26,60 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
 
 # ==========================================
-# MIXIN DE AISLAMIENTO SAAS (SENIOR REUSABILITY)
+# MIXIN DE AISLAMIENTO SAAS (SOPORTE SUPERADMIN)
 # ==========================================
 class TenantAwareViewSet(viewsets.ModelViewSet):
     """
     Mixin para asegurar que cada ViewSet solo devuelva datos
-    pertenecientes al negocio del usuario autenticado.
+    pertenecientes al negocio del usuario autenticado,
+    a menos que sea Administrador del Sistema.
     """
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
         user = self.request.user
-        # Si eres Admin_SaaS (Tú), puedes ver todo. 
-        # Si no, solo lo de tu negocio.
-        if user.rol == 'Admin_SaaS':
-            return self.queryset
+        # LÓGICA DE PODER TOTAL:
+        # Si el rol es Administrador del Sistema, se salta el filtro y devuelve TODO.
+        if hasattr(user, 'rol') and user.rol == 'Admin_SaaS':
+            return self.queryset.all()
+        
+        # FILTRO ESTÁNDAR:
+        # Los demás usuarios solo ven lo que pertenece a su negocio.
         return self.queryset.filter(negocio=user.negocio)
 
     def perform_create(self, serializer):
-        # Asigna automáticamente el negocio del usuario al crear cualquier registro
+        # Al crear, siempre vinculamos el registro al negocio del usuario actual.
         serializer.save(negocio=self.request.user.negocio)
 
 # ==========================================
-# 1. VISTAS DEL SISTEMA (REFRACTORIZADAS)
+# 1. VISTAS DEL SISTEMA
 # ==========================================
 
 class NegocioViewSet(viewsets.ModelViewSet):
     """
-    Solo accesible por el Admin_SaaS para crear nuevos negocios.
+    Control de acceso para Negocios: Admin_SaaS ve todos, otros solo el suyo.
     """
     queryset = Negocio.objects.all()
     serializer_class = NegocioSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        if self.request.user.rol == 'Admin_SaaS':
+        user = self.request.user
+        if hasattr(user, 'rol') and user.rol == 'Admin_SaaS':
             return Negocio.objects.all()
-        return Negocio.objects.filter(id=self.request.user.negocio.id)
+        return Negocio.objects.filter(id=user.negocio_id)
 
 class UsuarioViewSet(viewsets.ModelViewSet):
+    """
+    Control de acceso para Usuarios.
+    """
     queryset = Usuario.objects.all()
     serializer_class = UsuarioSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
         user = self.request.user
-        if user.rol == 'Admin_SaaS':
+        if hasattr(user, 'rol') and user.rol == 'Admin_SaaS':
             return Usuario.objects.all()
         return Usuario.objects.filter(negocio=user.negocio)
 
@@ -84,7 +92,7 @@ class InsumoViewSet(TenantAwareViewSet):
     serializer_class = InsumoSerializer
 
     def perform_create(self, serializer):
-        # Lógica Senior: Transacción atómica implícita al guardar
+        # Mantenemos tu lógica original de crear historial al crear insumo
         insumo = serializer.save(negocio=self.request.user.negocio)
         HistorialPrecio.objects.create(
             insumo=insumo,
@@ -125,13 +133,10 @@ class SesionCajaViewSet(TenantAwareViewSet):
             negocio=self.request.user.negocio
         )
 
-class MovimientoCajaViewSet(viewsets.ModelViewSet):
+class MovimientoCajaViewSet(TenantAwareViewSet):
     """
-    Nota: Se filtra a través de la sesión, que ya está filtrada por negocio.
+    Ahora usa TenantAwareViewSet para que el Admin_SaaS 
+    pueda auditar todos los movimientos de caja.
     """
     queryset = MovimientoCaja.objects.all()
     serializer_class = MovimientoCajaSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get_queryset(self):
-        return MovimientoCaja.objects.filter(sesion__negocio=self.request.user.negocio)

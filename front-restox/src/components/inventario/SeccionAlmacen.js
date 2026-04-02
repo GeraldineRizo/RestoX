@@ -55,10 +55,11 @@ const SeccionAlmacen = ({ negocio, darkMode, colorMarca }) => {
                 <p className="text-zinc-500 text-[10px] font-bold uppercase tracking-[0.3em]">Gestión de Stock</p>
             </header>
 
-            {/* FORMULARIO */}
+            {/* FORMULARIO - Se añade la prop insumosExistentes */}
             <FormularioInsumos 
                 negocioId={negocio?.id} 
                 onInsumoAgregado={fetchDatosAlmacen}
+                insumosExistentes={insumos} 
                 darkMode={darkMode}
                 colorMarca={colorMarca}
             />

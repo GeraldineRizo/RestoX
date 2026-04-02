@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import api from "../api/axios";
+import { useAuth } from "../components/auth/useAuth";
 
 // COMPONENTES
 import Sidebar from "./common/Sidebar";
@@ -9,6 +10,8 @@ import PerfilNegocio from "./configuracion/PerfilNegocio";
 import Parametrizacion from "./configuracion/Parametrizacion";
 
 const Dashboard = () => {
+    const { isSaaS, role } = useAuth();
+
     // ESTADOS CONCENTRADOS
     const [config, setConfig] = useState({
         negocio: null,
@@ -18,16 +21,17 @@ const Dashboard = () => {
         error: null
     });
     
+    // 1. ESTADO PARA LA LISTA DE INSUMOS
+    const [insumos, setInsumos] = useState([]);
     const [activeModule, setActiveModule] = useState('inventario');
 
-    // 1. MEMOIZACIÓN DE COLORES Y ESTILOS (Evita recálculos en cada render)
     const themeStyles = useMemo(() => ({
         bg: config.modoOscuro ? 'bg-[#14160F] text-white' : 'bg-[#F4F4F1] text-zinc-900',
         border: config.modoOscuro ? 'border-zinc-800' : 'border-zinc-200',
         loaderBg: config.modoOscuro ? 'bg-[#14160F]' : 'bg-white'
     }), [config.modoOscuro]);
 
-    // 2. FUNCIÓN DE CARGA OPTIMIZADA (Uso de useCallback para evitar recrear la función)
+    // CARGA DE CONFIGURACIÓN
     const fetchConfiguracion = useCallback(async () => {
         try {
             setConfig(prev => ({ ...prev, cargando: true, error: null }));
@@ -43,7 +47,11 @@ const Dashboard = () => {
                     error: null
                 });
             } else {
-                throw new Error("No se encontró ningún negocio registrado.");
+                if (role !== 'Admin_SaaS') {
+                    throw new Error("No se encontró ningún negocio registrado.");
+                } else {
+                    setConfig(prev => ({ ...prev, cargando: false, negocio: { nombre: "Global" } }));
+                }
             }
         } catch (err) {
             setConfig(prev => ({ 
@@ -52,18 +60,33 @@ const Dashboard = () => {
                 error: "Error de conexión con el servidor o base de datos vacía." 
             }));
         }
+    }, [role]);
+
+    // 2. FUNCIÓN PARA CARGAR INSUMOS (Crucial para la validación)
+    const fetchInsumos = useCallback(async () => {
+        try {
+            const { data } = await api.get('insumos/');
+            setInsumos(data);
+            console.log("Insumos cargados en Dashboard:", data.length);
+        } catch (err) {
+            console.error("Error cargando insumos:", err);
+        }
     }, []);
 
     useEffect(() => {
         fetchConfiguracion();
-    }, [fetchConfiguracion]);
+        fetchInsumos();
+    }, [fetchConfiguracion, fetchInsumos]);
 
-    // 3. RENDERIZADO CONDICIONAL DE MÓDULOS (Optimización de legibilidad)
     const renderModule = () => {
+        // 3. PASAR LAS PROPS A LOS HIJOS
         const props = { 
             negocio: config.negocio, 
             darkMode: config.modoOscuro, 
-            colorMarca: config.colorPrimario 
+            colorMarca: config.colorPrimario,
+            isSaaS: isSaaS,
+            insumosExistentes: insumos, // <--- Esto es lo que faltaba
+            onInsumoAgregado: fetchInsumos 
         };
 
         switch (activeModule) {
@@ -82,7 +105,6 @@ const Dashboard = () => {
         }
     };
 
-    // PANTALLA DE ERROR
     if (config.error) return (
         <div className="h-screen flex flex-col items-center justify-center bg-[#14160F] text-white p-10">
             <div className="text-red-500 text-4xl mb-4 italic font-black">!</div>
@@ -94,7 +116,6 @@ const Dashboard = () => {
         </div>
     );
 
-    // PANTALLA DE CARGA
     if (config.cargando) return (
         <div className={`h-screen flex items-center justify-center ${themeStyles.loaderBg}`}>
             <div className="flex flex-col items-center gap-4">
@@ -106,15 +127,27 @@ const Dashboard = () => {
 
     return (
         <div className={`flex min-h-screen ${themeStyles.bg} transition-colors duration-500`}>
+            {isSaaS && (
+                <div className="fixed top-0 left-0 w-full h-1 bg-purple-600 z-[100] shadow-[0_0_10px_#9333ea]" />
+            )}
+
             <Sidebar 
                 activeModule={activeModule} 
                 setActiveModule={setActiveModule}
                 negocio={config.negocio}
                 isDarkMode={config.modoOscuro}
                 colorPrimario={config.colorPrimario}
+                isSaaS={isSaaS}
             />
 
             <main className="flex-1 p-4 lg:p-10 ml-20 lg:ml-64 overflow-y-auto h-screen scroll-smooth">
+                {isSaaS && (
+                    <div className="mb-6">
+                        <span className="bg-purple-600/20 text-purple-400 text-[8px] font-black uppercase tracking-[0.3em] px-3 py-1 rounded-full border border-purple-600/30">
+                            System Authority Access
+                        </span>
+                    </div>
+                )}
                 {renderModule()}
             </main>
         </div>

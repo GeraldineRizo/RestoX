@@ -31,7 +31,7 @@ class Usuario(AbstractUser):
     
     rol = models.CharField(max_length=20, choices=ROLES, default='Cajero')
     # null=True permite que TÚ como SuperAdmin no estés atado a un negocio específico inicialmente
-    negocio = models.ForeignKey(Negocio, on_delete=models.CASCADE, related_name='usuarios', null=True, blank=True)
+    negocio = models.ForeignKey(Negocio, on_delete=models.SET_NULL, null=True, blank=True)
 
     class Meta:
         db_table = 'usuarios'
